@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LUMIX UVC Monitor Test</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0b0b0c;
+      color: #f3f4f6;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 10px 12px;
+      background: #141417;
+      border-bottom: 1px solid #26262c;
+      z-index: 10;
+    }
+    select, button {
+      background: #1f1f26;
+      color: #fff;
+      border: 1px solid #353540;
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 14px;
+    }
+    button.primary {
+      background: #d97706;
+      border-color: #d97706;
+      color: #0b0b0c;
+      font-weight: 600;
+    }
+    main {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    .grid {
+      position: absolute;
+      inset: 0;
+      display: none;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      pointer-events: none;
+    }
+    .grid.active { display: grid; }
+    .grid span {
+      border: 0.5px solid rgba(255, 255, 255, 0.28);
+    }
+    #status {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      background: rgba(0, 0, 0, 0.72);
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      color: #d1d5db;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <button id="btnStart" class="primary">Avvia / Aggiorna</button>
+    <select id="cameraSelect">
+      <option value="">Seleziona sorgente video...</option>
+    </select>
+    <button id="btnGrid">Griglia 3x3</button>
+    <button id="btnFull">Schermo intero</button>
+  </header>
+
+  <main>
+    <video id="preview" autoplay playsinline muted></video>
+    <div id="grid" class="grid">
+      <span></span><span></span><span></span>
+      <span></span><span></span><span></span>
+      <span></span><span></span><span></span>
+    </div>
+    <div id="status">Stato: in attesa di avvio</div>
+  </main>
+
+  <script>
+    const btnStart = document.getElementById('btnStart');
+    const btnGrid = document.getElementById('btnGrid');
+    const btnFull = document.getElementById('btnFull');
+    const cameraSelect = document.getElementById('cameraSelect');
+    const video = document.getElementById('preview');
+    const grid = document.getElementById('grid');
+    const statusEl = document.getElementById('status');
+
+    let currentStream = null;
+
+    function setStatus(msg) {
+      statusEl.textContent = `Stato: ${msg}`;
+    }
+
+    function stopStream() {
+      if (currentStream) {
+        currentStream.getTracks().forEach(t => t.stop());
+        currentStream = null;
+      }
+    }
+
+    async function refreshDevices() {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const videoDevices = devices.filter(d => d.kind === 'videoinput');
+      const prevVal = cameraSelect.value;
+      cameraSelect.innerHTML = '<option value="">Seleziona sorgente video...</option>';
+
+      videoDevices.forEach((dev, idx) => {
+        const opt = document.createElement('option');
+        opt.value = dev.deviceId;
+        opt.textContent = dev.label || `Camera USB/Dispositivo #${idx + 1}`;
+        cameraSelect.appendChild(opt);
+      });
+
+      if (videoDevices.some(d => d.deviceId === prevVal)) {
+        cameraSelect.value = prevVal;
+      } else if (videoDevices.length > 0) {
+        // Spesso l'ultima periferica enumerata è quella esterna USB
+        cameraSelect.value = videoDevices[videoDevices.length - 1].deviceId;
+      }
+      return videoDevices;
+    }
+
+    async function startCamera(deviceId = '') {
+      try {
+        stopStream();
+        setStatus('richiesta accesso al flusso video...');
+
+        const constraints = {
+          audio: false,
+          video: deviceId
+            ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+            : { width: { ideal: 1920 }, height: { ideal: 1080 } }
+        };
+
+        currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+        video.srcObject = currentStream;
+
+        const track = currentStream.getVideoTracks()[0];
+        const settings = track.getSettings ? track.getSettings() : {};
+        await refreshDevices();
+        if (settings.deviceId) cameraSelect.value = settings.deviceId;
+
+        setStatus(`attivo (${settings.width || '?'}x${settings.height || '?'} @ ${Math.round(settings.frameRate || 0)} fps)`);
+      } catch (err) {
+        setStatus(`errore: ${err.name} - ${err.message}`);
+      }
+    }
+
+    btnStart.addEventListener('click', () => startCamera(cameraSelect.value));
+    cameraSelect.addEventListener('change', () => {
+      if (cameraSelect.value) startCamera(cameraSelect.value);
+    });
+    btnGrid.addEventListener('click', () => grid.classList.toggle('active'));
+    btnFull.addEventListener('click', async () => {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen?.();
+      } else {
+        await document.exitFullscreen?.();
+      }
+    });
+  </script>
+</body>
+</html>
